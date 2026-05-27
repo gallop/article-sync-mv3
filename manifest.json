@@ -1,0 +1,131 @@
+{
+  "manifest_version": 3,
+  "name": "文章同步助手",
+  "description": "文章同步助手，支持知乎、微博、百家号、B站",
+  "icons": {
+    "16": "images/logo.png",
+    "48": "images/logo.png",
+    "128": "images/logo.png"
+  },
+  "version": "1.0.14",
+  "action": {
+    "default_icon": "icon.png"
+  },
+  "options_ui": {
+    "page": "index.html#/options",
+    "open_in_tab": false
+  },
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "unlimitedStorage",
+    "notifications",
+    "cookies",
+    "scripting",
+    "tabs",
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background-sw.js"
+  },
+  "content_scripts": [
+    {
+      "js": [
+        "libs/juqery.js",
+        "libs/Readability.js",
+        "libs/reader.js",
+        "page.js"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "http://passport.bilibili.com/*",
+        "https://passport.bilibili.com/*",
+        "http://*.passport.bilibili.com/*",
+        "https://*.passport.bilibili.com/*"
+      ]
+    },
+    {
+      "js": [
+        "libs/juqery.js",
+        "libs/popper.min.js",
+        "libs/bootstrap.min.js",
+        "content.js"
+      ],
+      "css": [
+        "css/boot.css"
+      ],
+      "matches": [
+        "http://mp.weixin.qq.com/*",
+        "https://mp.weixin.qq.com/*"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "js": [
+        "libs/juqery.js",
+        "api.js"
+      ],
+      "all_frames": true,
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "http://passport.bilibili.com/*",
+        "https://passport.bilibili.com/*",
+        "http://*.passport.bilibili.com/*",
+        "https://*.passport.bilibili.com/*"
+      ]
+    },
+    {
+      "js": [
+        "libs/juqery.js",
+        "segmenftfault.js"
+      ],
+      "all_frames": true,
+      "matches": [
+        "http://segmentfault.com/*",
+        "https://segmentfault.com/*"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "js": [
+        "toutiao-draft-helper.js"
+      ],
+      "matches": [
+        "https://mp.toutiao.com/*",
+        "http://mp.toutiao.com/*"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "view.html",
+        "templates.html",
+        "autoformat.js",
+        "inject.js",
+        "api-page-bridge.js",
+        "weixin-page-vars.js",
+        "images/*"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
