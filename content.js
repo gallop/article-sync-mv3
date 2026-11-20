@@ -369,7 +369,7 @@
       n = document.getElementById("weiboshare"),
       o = "https://www.wechatsync.com/?utm_source=byshare",
       i =
-        "文章同步助手 - 一键同步文章到头条、百家号等多达20个渠道，提高内容发布效率，解放生产力！";
+        "文章同步助手 - 一键同步文章到知乎、CSDN、掘金、头条号、B站、微博等多平台，提高内容发布效率，解放生产力！";
     if (!e || !t || !n) {
       console.log("share modal elements not found, skip share bindings");
       return;

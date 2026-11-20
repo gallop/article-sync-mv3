@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "文章同步助手",
-  "description": "文章同步助手，支持知乎、微博、百家号、B站",
+  "description": "一键将公众号文章同步到知乎、CSDN、掘金、头条号、B站、微博及 WordPress/Typecho 草稿箱",
   "icons": {
     "16": "images/logo.png",
     "48": "images/logo.png",
