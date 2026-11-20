@@ -36013,7 +36013,7 @@
                 }, (function(e) {}))
             }
         }
-        var dn = analytics.getService("syncer").getTracker("UA-48134052-13"),
+        var dn = { sendAppView: function() {} },
             pn = rn.getDriver,
             hn = rn.getPublicAccounts;
 
