@@ -39,3 +39,7 @@ desktop.ini
 *.bak
 *.old
 *~
+
+# Article drafts and article assets (not part of the extension)
+article-sync-plugin-mv3.md
+images/article-sync-plugin/

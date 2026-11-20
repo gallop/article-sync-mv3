@@ -152,12 +152,18 @@
       r.click(function (event) {
       event.preventDefault();
       event.stopPropagation();
-      if (chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage({
-          action: "openCurrentSyncPanel",
-          source: "weixinArticleButton",
-          pageUrl: window.location.href
-        });
+      try {
+        if (chrome.runtime && chrome.runtime.sendMessage) {
+          chrome.runtime.sendMessage({
+            action: "openCurrentSyncPanel",
+            source: "weixinArticleButton",
+            pageUrl: window.location.href
+          });
+          return false;
+        }
+      } catch (error) {
+        console.warn("文章同步助手扩展上下文已失效，请刷新页面后重试", error);
+        alert("文章同步助手已重新加载，请刷新当前页面后重试。");
         return false;
       }
       _(function () {

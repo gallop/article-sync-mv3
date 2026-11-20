@@ -256,7 +256,7 @@ const removeTab = (tabId) =>
     chrome.tabs.remove(tabId, () => resolve(!chrome.runtime.lastError));
   });
 
-async function waitForTabComplete(tabId, timeoutMs = 20000) {
+async function waitForTabComplete(tabId, timeoutMs = 20000, label = "页面") {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
     const tab = await getTab(tabId);
@@ -265,7 +265,7 @@ async function waitForTabComplete(tabId, timeoutMs = 20000) {
     }
     await sleep(300);
   }
-  throw new Error("CSDN 编辑器页面加载超时");
+  throw new Error(`${label}加载超时`);
 }
 
 async function getAccounts() {
@@ -826,7 +826,7 @@ function createCsdnDriver() {
       const tab = tabs.find((item) => item && item.id && !item.discarded);
       if (tab) {
         if (tab.status !== "complete") {
-          await waitForTabComplete(tab.id, 25000);
+          await waitForTabComplete(tab.id, 25000, "CSDN 编辑器页面");
         }
         return { tab, shouldRemove: false };
       }
@@ -835,7 +835,7 @@ function createCsdnDriver() {
       url: "https://mp.csdn.net/mp_blog/creation/editor",
       active: false
     });
-    await waitForTabComplete(tab.id, 25000);
+    await waitForTabComplete(tab.id, 25000, "CSDN 编辑器页面");
     return { tab, shouldRemove: true };
   }
 
@@ -1607,7 +1607,7 @@ function createJuejinDriver(account = {}) {
       const tab = tabs.find((item) => item && item.id && !item.discarded);
       if (tab) {
         if (tab.status !== "complete") {
-          await waitForTabComplete(tab.id, 25000);
+          await waitForTabComplete(tab.id, 25000, "掘金编辑器页面");
         }
         return { tab, shouldRemove: false };
       }
@@ -1616,7 +1616,7 @@ function createJuejinDriver(account = {}) {
       url: "https://juejin.cn/editor/drafts/new",
       active: false
     });
-    await waitForTabComplete(tab.id, 25000);
+    await waitForTabComplete(tab.id, 25000, "掘金编辑器页面");
     return { tab, shouldRemove: true };
   }
 
@@ -1636,7 +1636,7 @@ function createJuejinDriver(account = {}) {
         const tab = await getTab(juejinPasteUploadTab.id);
         if (tab && !tab.discarded) {
           if (tab.status !== "complete") {
-            await waitForTabComplete(tab.id, 25000);
+            await waitForTabComplete(tab.id, 25000, "掘金编辑器页面");
           }
           return tab;
         }
@@ -1648,7 +1648,7 @@ function createJuejinDriver(account = {}) {
       url: "https://juejin.cn/editor/drafts/new",
       active: false
     });
-    await waitForTabComplete(juejinPasteUploadTab.id, 25000);
+    await waitForTabComplete(juejinPasteUploadTab.id, 25000, "掘金编辑器页面");
     return juejinPasteUploadTab;
   }
 
@@ -2744,6 +2744,7 @@ function createBilibiliDriver() {
 
 function createToutiaoDriver() {
   const editorUrl = "https://mp.toutiao.com/profile_v4/graphic/publish";
+  const legacyEditorUrl = "https://mp.toutiao.com/profile_v3/graphic/publish";
   const imageCache = new Map();
 
   function pickArticleId(payload) {
@@ -2917,6 +2918,48 @@ function createToutiaoDriver() {
     return image;
   }
 
+  async function uploadToutiaoCoverImage(src) {
+    const normalized = normalizeImageUrl(src);
+    if (!normalized) {
+      return null;
+    }
+    const errors = [];
+    try {
+      const image = await uploadRemoteImageByBlob(normalized);
+      if (image && image.url && image.uri) {
+        imageCache.set(normalized, image);
+        return image;
+      }
+    } catch (error) {
+      errors.push(error && error.message ? error.message : String(error));
+    }
+    try {
+      const image = await uploadRemoteImageByCatch(normalized);
+      if (image && image.url && image.uri) {
+        imageCache.set(normalized, image);
+        return image;
+      }
+    } catch (error) {
+      errors.push(error && error.message ? error.message : String(error));
+    }
+    throw new Error(`头条号封面上传失败：${normalized}；${errors.filter(Boolean).join("；")}`);
+  }
+
+  function toToutiaoCover(image, index = 0) {
+    if (!image || !image.uri || !image.url) {
+      return null;
+    }
+    return {
+      id: index,
+      url: image.url,
+      uri: image.uri,
+      origin_uri: image.origin_uri || image.origin_web_uri || image.uri,
+      ic_uri: image.ic_uri || "",
+      thumb_width: image.thumb_width || image.width || 0,
+      thumb_height: image.thumb_height || image.height || 0
+    };
+  }
+
   function stripUnsupportedToutiaoHtml(html) {
     return String(html || "")
       .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, "")
@@ -2947,12 +2990,167 @@ function createToutiaoDriver() {
       let nextTag = setHtmlAttribute(tag, "src", uploaded.url);
       nextTag = setHtmlAttribute(nextTag, "data-src", uploaded.url);
       nextTag = setHtmlAttribute(nextTag, "web_uri", uploaded.uri);
+      nextTag = setHtmlAttribute(nextTag, "origin_web_uri", uploaded.origin_uri || uploaded.uri);
+      nextTag = setHtmlAttribute(nextTag, "image_type", "1");
+      if (uploaded.thumb_width) {
+        nextTag = setHtmlAttribute(nextTag, "img_width", uploaded.thumb_width);
+      }
+      if (uploaded.thumb_height) {
+        nextTag = setHtmlAttribute(nextTag, "img_height", uploaded.thumb_height);
+      }
       content = content.replace(tag, nextTag);
     }
     return {
       content,
       coverCandidates
     };
+  }
+
+  async function saveToutiaoDraftByApi(post) {
+    const prepared = await prepareToutiaoContent((post && (post.post_content || post.content)) || "");
+    const title = (post && post.post_title) || "";
+    if (!prepared.content.trim()) {
+      throw new Error("头条号草稿内容为空，已停止同步");
+    }
+
+    const coverSource = normalizeImageUrl((post && (post.post_thumbnail || post.thumb)) || "");
+    let coverImage = null;
+    if (coverSource && !/\.svg(?:[?#].*)?$/i.test(coverSource)) {
+      coverImage = await uploadToutiaoCoverImage(coverSource);
+    }
+    if (!coverImage && prepared.coverCandidates.length) {
+      coverImage = prepared.coverCandidates[0];
+    }
+    const covers = coverImage ? [toToutiaoCover(coverImage, 0)].filter(Boolean) : [];
+
+    const body = {
+      title,
+      article_ad_type: 2,
+      article_type: 0,
+      from_diagnosis: 0,
+      origin_debut_check_pgc_normal: 0,
+      tree_plan_article: 0,
+      save: 0,
+      pgc_id: 0,
+      content: prepared.content,
+      pgc_feed_covers: JSON.stringify(covers),
+      cover_type: covers.length ? 1 : 0,
+      article_cover_type: covers.length ? 1 : 0
+    };
+    let result;
+    try {
+      await fetchText(legacyEditorUrl, { timeout: 30000 });
+      result = await fetchJson("https://mp.toutiao.com/mp/agw/article/publish?source=mp&type=article", {
+        method: "POST",
+        timeout: 30000,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+        },
+        body: formBody(body)
+      });
+    } catch (error) {
+      result = await saveToutiaoDraftInPageContext(body);
+    }
+    let id = pickArticleId(result);
+    if (!isToutiaoSaveSuccess(result, id)) {
+      const pageResult = await saveToutiaoDraftInPageContext(body).catch((error) => ({
+        error: error && error.message ? error.message : String(error)
+      }));
+      const pageId = pickArticleId(pageResult);
+      if (isToutiaoSaveSuccess(pageResult, pageId)) {
+        result = pageResult;
+        id = pageId;
+      } else {
+        throw new Error(describeToutiaoSaveFailure(result, pageResult, body));
+      }
+    }
+    const data = result && result.data;
+    if (!data || !id) {
+      throw new Error(describeToutiaoSaveFailure(result, null, body));
+    }
+    return {
+      id,
+      href: `${legacyEditorUrl}?pgc_id=${encodeURIComponent(id)}`,
+      message: covers.length ? "头条号 API 草稿已保存，封面已同步" : "头条号 API 草稿已保存"
+    };
+  }
+
+  function isToutiaoSaveSuccess(result, id) {
+    if (!result || !result.data || !id) {
+      return false;
+    }
+    const code = result.code != null ? Number(result.code) : null;
+    const errNo = result.err_no != null ? Number(result.err_no) : null;
+    return (code == null || code === 0) && (errNo == null || errNo === 0);
+  }
+
+  function describeToutiaoSaveFailure(result, pageResult, body) {
+    const message =
+      (result && (result.message || result.msg || result.error)) ||
+      (pageResult && (pageResult.message || pageResult.msg || pageResult.error)) ||
+      "保存失败";
+    const details = [];
+    if (result) {
+      details.push(`service worker 返回：${JSON.stringify(result).slice(0, 500)}`);
+    }
+    if (pageResult) {
+      details.push(`页面上下文返回：${JSON.stringify(pageResult).slice(0, 500)}`);
+    }
+    if (body) {
+      details.push(
+        `提交摘要：${JSON.stringify({
+          titleLength: String(body.title || "").length,
+          contentLength: String(body.content || "").length,
+          coverCount: parseStoredJson(body.pgc_feed_covers, []).length
+        })}`
+      );
+    }
+    return details.length ? `${message}；${details.join("；")}` : message;
+  }
+
+  async function saveToutiaoDraftInPageContext(body) {
+    const tab = await createTab({
+      url: legacyEditorUrl,
+      active: false
+    });
+    try {
+      await waitForTabComplete(tab.id, 30000, "头条号编辑器页面");
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        args: [body],
+        func: async (payload) => {
+          const params = new URLSearchParams();
+          Object.entries(payload || {}).forEach(([key, value]) => {
+            params.append(key, value == null ? "" : String(value));
+          });
+          const response = await fetch("/mp/agw/article/publish?source=mp&type=article", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+            },
+            body: params.toString()
+          });
+          const text = await response.text();
+          let json = null;
+          try {
+            json = JSON.parse(text);
+          } catch (error) {
+            json = null;
+          }
+          if (!response.ok) {
+            return {
+              error: `${response.status}: ${text.slice(0, 300)}`
+            };
+          }
+          return json || { error: `non-JSON: ${text.slice(0, 300)}` };
+        }
+      });
+      return results && results[0] ? results[0].result : null;
+    } finally {
+      await removeTab(tab.id).catch(() => false);
+    }
   }
 
   async function pasteArticleToToutiaoEditor(post) {
@@ -2966,7 +3164,7 @@ function createToutiaoDriver() {
       active: false
     });
     try {
-      await waitForTabComplete(tab.id, 30000);
+      await waitForTabComplete(tab.id, 30000, "头条号编辑器页面");
       let results;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
@@ -3343,7 +3541,7 @@ function createToutiaoDriver() {
             throw error;
           }
           await sleep(1000);
-          await waitForTabComplete(tab.id, 30000).catch(() => {});
+          await waitForTabComplete(tab.id, 30000, "头条号编辑器页面").catch(() => {});
         }
       }
       const result = results && results[0] && results[0].result;
@@ -3378,7 +3576,19 @@ function createToutiaoDriver() {
       return { status: "success", post_id: "" };
     },
     async editPost(postId, post) {
-      const pasteResult = await pasteArticleToToutiaoEditor(post);
+      let pasteResult;
+      try {
+        pasteResult = await saveToutiaoDraftByApi(post);
+      } catch (error) {
+        const apiMessage = error && error.message ? error.message : String(error);
+        try {
+          pasteResult = await pasteArticleToToutiaoEditor(post);
+        } catch (pasteError) {
+          const pasteMessage = pasteError && pasteError.message ? pasteError.message : String(pasteError);
+          throw new Error(`头条号 API 保存失败：${apiMessage}；页面回退也失败：${pasteMessage}`);
+        }
+        pasteResult.message = `${pasteResult.message || "头条号页面态粘贴已保存"}；封面 API 路径未完成：${apiMessage}`;
+      }
       return {
         status: "success",
         post_id: pasteResult.id || postId || "",

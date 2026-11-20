@@ -553,7 +553,15 @@
   }
 
   function sendMessage(message) {
-    return new Promise((resolve) => chrome.runtime.sendMessage(message, resolve));
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(message, resolve);
+      } catch (error) {
+        showToast("扩展已重新加载，请刷新当前页面后重试");
+        console.warn("文章同步助手扩展上下文已失效", error);
+        resolve(null);
+      }
+    });
   }
 
   function getMetaContent(keys) {
