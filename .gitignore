@@ -41,5 +41,5 @@ desktop.ini
 *~
 
 # Article drafts and article assets (not part of the extension)
-article-sync-plugin-mv3.md
+article-*.md
 images/article-sync-plugin/
