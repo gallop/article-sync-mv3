@@ -4087,6 +4087,8 @@ function buildHeaderRules() {
     condition: {
       urlFilter: rule.urlFilter,
       resourceTypes: ["xmlhttprequest"],
+      // only requests initiated by this extension itself, never the user's ordinary browsing
+      initiatorDomains: [chrome.runtime.id],
       ...(rule.excludedInitiatorDomains
         ? { excludedInitiatorDomains: rule.excludedInitiatorDomains }
         : {})

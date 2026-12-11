@@ -36013,7 +36013,7 @@
                 }, (function(e) {}))
             }
         }
-        var dn = { sendAppView: function() {} },
+        var dn = { sendAppView: function() {}, sendEvent: function() {} },
             pn = rn.getDriver,
             hn = rn.getPublicAccounts;
 

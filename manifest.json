@@ -71,23 +71,6 @@
     {
       "js": [
         "libs/juqery.js",
-        "api.js"
-      ],
-      "all_frames": true,
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "exclude_matches": [
-        "http://passport.bilibili.com/*",
-        "https://passport.bilibili.com/*",
-        "http://*.passport.bilibili.com/*",
-        "https://*.passport.bilibili.com/*"
-      ]
-    },
-    {
-      "js": [
-        "libs/juqery.js",
         "segmenftfault.js"
       ],
       "all_frames": true,
@@ -115,7 +98,6 @@
         "templates.html",
         "autoformat.js",
         "inject.js",
-        "api-page-bridge.js",
         "weixin-page-vars.js",
         "images/*"
       ],
