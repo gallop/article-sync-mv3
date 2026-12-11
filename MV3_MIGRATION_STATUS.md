@@ -39,6 +39,8 @@
 - 已恢复微信公众号群发页 `parseArticle` 基础解析路径。
 - 已为 Bilibili 增加 `cookies` 权限，用于读取 `bili_jct` csrf token。
 - 2026-12-11：已移除面向第三方网页的页面桥接 `api.js`、`api-page-bridge.js`（`manifest.json` 不再注入，也不再对外暴露）。原桥接不校验来源网页，任意网页都能读取账号信息并触发同步；插件自身的界面不依赖它。
+- 2026-12-11：修复设置页空白。`popup.js` 的根实例没有 render 函数，依赖运行时模板编译，而编译被 MV3 CSP 拦截；已改为显式 render 函数（生成的 DOM 与原来的内联模板相同）。设置页（`index.html#/options`）和添加账号页（`#/add-account`）可正常渲染。
+- 2026-12-11：`editor.js`、`viewer.js`、`template.js` 做了同样的修复，并把 MV3 下已不可用的 `chrome.extension.getBackgroundPage().db`、`chrome.extension.sendMessage`、`chrome.extension.getURL` 换成等价写法；三个页面的 HTML 在各自 bundle 之前加载 `mv3-compat.js`。`editor.html`、`view.html` 可正常加载；`templates.html` 仍渲染失败（见“当前限制”）。
 
 ## 当前限制
 
@@ -48,8 +50,10 @@
 - 原 `background.js` 仍保留在目录中，但已不再由 MV3 manifest 加载。
 - WordPress/Typecho 当前先恢复正文同步，图片重新上传尚未迁移。
 - 本轮 7 个平台当前先恢复“识别登录账号 + 保存草稿”的基础闭环，图片上传、标签/分类/封面、平台富文本细节仍需逐个平台细化。
-- 设置页（`index.html`）在 MV3 下渲染为空：`popup.js` 的根实例没有 render 函数，依赖运行时模板编译，而编译用的 `new Function` 被 MV3 CSP 拦截。添加 WordPress/Typecho 账号的界面因此不可用。
-- `editor.html`、`templates.html`、`view.html` 打开后空白：三个 bundle 顶层仍调用 `chrome.extension.getBackgroundPage().db`，在 MV3 下启动即抛 `TypeError`。
+- 添加 WordPress/Typecho 账号没有界面入口：「添加账号」按钮在账号列表页（`index.html#/`）上，而「选项」打开的是 `#/options`（只有「关于」「配置」两个标签页），工具栏图标打开的是网页内的同步面板。添加账号页本身可用，但需要手动输入地址打开。
+- `editor.html`（编辑器）、`view.html`（阅读视图）、`templates.html`（排版方案）是原项目的旧页面，MV3 流程中没有打开它们的入口：工具栏图标和右键菜单打开的是网页内的同步面板，旧流程用来触发它们的 `fetchArticle`、`GoTemplateCenter` 消息已不再发出。前两个页面可正常加载；`templates.html` 仍渲染失败（排版编辑组件在首次渲染时读取未初始化的数据并抛 `TypeError`），未继续修复。
+- `view.html`、`templates.html` 仍在 `web_accessible_resources` 中，任意网页都可以用 iframe 嵌入。`view.html` 会接受网页用 `postMessage` 投递的文章内容并显示：其中的脚本被扩展 CSP 拦截、不会执行，页面也不会向网页回传数据，但投递内容里的图片等资源会被加载，并且存在被诱导点击「同步」的理论风险。修复前该页面无法启动，所以不存在这个问题；要彻底关闭，可以把这两个页面从 `web_accessible_resources` 中移除。
+- 账号列表页（`index.html#/`）加载时有一条脚本错误（`Cannot read properties of null (reading 'version')`，来自原项目检查远程驱动版本的代码），该页面同样没有入口。
 
 ## 已验证
 
@@ -66,7 +70,7 @@
 - 普通网页的请求不再被请求头规则改写；扩展自身（service worker、扩展页面）发出的请求仍被改写。
 - 普通网页内的同步面板可打开，能读取文章标题并列出账号。
 - WordPress 同步全流程（`wp.newPost` → `wp.editPost`）跑通，任务状态为 `done`。
-- 设置页与“添加账号”页渲染为空；`editor.html`、`templates.html`、`view.html` 启动报错（见“当前限制”）。
+- 设置页与“添加账号”页当时渲染为空；`editor.html`、`templates.html`、`view.html` 当时启动报错（已于同日修复或记录，见下一小节）。
 - 未验证：各内容平台的真实同步，测试环境没有登录态。
 - `popup.js`、`mv3-compat.js` 通过 `node --check` 语法校验。
 - 当前关键文件中未检出以下残留：
@@ -79,6 +83,21 @@
   - `unsafe-eval`
   - `libs/thrift`
   - `fonts.googleapis.com`
+
+### 2026-12-11 设置页与旧页面修复后的回环测试
+
+同一环境下复测：
+
+- 设置页（`index.html#/options`）正常渲染，无脚本错误；打开时只加载扩展自身的文件，没有外部请求。「关于」标签页是原项目的名称和链接，「配置」标签页是“关闭文章底部签名”开关。
+- 驱动添加账号页自己的表单组件（填入站点地址、用户名、密码并调用它的提交方法）添加 WordPress 账号：提示“添加成功->回环博客”，账号写入 `chrome.storage.local`，随后回到 `#/options`。
+- 添加后的账号出现在网页内的同步面板里。
+- `editor.html` 正常渲染，从 service worker 读到账号列表；勾选账号并调用页面自己的发布方法后任务状态为 `done`（`wp.newPost` → `wp.editPost`）。
+- `view.html` 正常渲染；按 `page.js` 驱动它的方式发送 `openPannel` 消息后，账号列表加载成功。
+- `templates.html` 仍为空白，有 3 条渲染错误。
+- 普通网页用 iframe 嵌入 `view.html` 并投递含 `<img>` 和内联事件脚本的“文章”：图片被请求，内联脚本未执行，页面没有向网页回传任何消息。修复前做同样的操作没有任何效果。
+- service worker 引用的主机名全部是各平台域名；测试过程中它对外只请求了 7 个平台的登录状态接口和本地 XML-RPC。
+- `popup.js`、`editor.js`、`viewer.js`、`template.js` 通过 `node --check` 语法校验。
+- 四个 bundle 相对修复前只有下列替换：根实例增加 render 函数（4 处）；`chrome.extension.getBackgroundPage().db` → `window.__mv3BackgroundCompat.db`（3 处）；`chrome.extension.sendMessage` → `chrome.runtime.sendMessage`（6 处）；`chrome.extension.getURL` → `chrome.runtime.getURL`（1 处）。
 
 ## 下一步
 
