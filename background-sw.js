@@ -4207,6 +4207,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    // the in-page sync panel has no other way to reach the add-account page for WordPress / Typecho
+    if (message.action === "openAddAccountPage") {
+      if (!sender || sender.id !== chrome.runtime.id) {
+        sendResponse({ result: false, error: "unexpected sender" });
+        return;
+      }
+      const tab = await chrome.tabs.create({
+        url: chrome.runtime.getURL("index.html#/add-account")
+      });
+      await debugLog("已打开添加账号页", { tabId: tab && tab.id });
+      sendResponse({ result: true });
+      return;
+    }
+
     if (message.action === "getAccount") {
       sendResponse(await getAccounts());
       return;

@@ -94,8 +94,6 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "view.html",
-        "templates.html",
         "autoformat.js",
         "inject.js",
         "weixin-page-vars.js",

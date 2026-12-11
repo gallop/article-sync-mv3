@@ -708,6 +708,26 @@
     juejin: 7
   };
   const activeTaskPanels = new Map();
+  // the panel that is currently open, so that it can be refreshed when accounts change elsewhere
+  let livePanel = null;
+
+  function isTaskRunning(accountsNode) {
+    return Array.from(activeTaskPanels.values()).some((tracked) => tracked.accountsNode === accountsNode);
+  }
+
+  // an account added in another tab (the add-account page) shows up in the open panel without reopening it
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      const target = livePanel;
+      if (areaName !== "local" || !changes.accounts || !target || !target.accountsNode.isConnected) {
+        return;
+      }
+      if (isTaskRunning(target.accountsNode)) {
+        return;
+      }
+      target.refresh();
+    });
+  }
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -888,7 +908,7 @@
     );
     accountsNode.innerHTML = usableAccounts.length
       ? usableAccounts.map((account) => buildAccountRow(account, selectedKeys)).join("")
-      : '<div style="font-size:13px;color:#dc2626;padding:8px 0">没有识别到可同步账号。请先登录目标平台，或在插件设置页添加账号。</div>';
+      : '<div style="font-size:13px;color:#dc2626;padding:8px 0">没有识别到可同步账号。请先登录目标平台，或点击下方按钮添加 WordPress / Typecho 站点。</div>';
     submitButton.disabled = !usableAccounts.length;
     submitButton.style.background = usableAccounts.length ? "#2563eb" : "#94a3b8";
     return usableAccounts;
@@ -925,6 +945,9 @@
         <div id="wechatsync-mv3-accounts">
           <div style="font-size:13px;color:#64748b;padding:8px 0">正在加载账号...</div>
         </div>
+        <div style="margin-top:8px">
+          <button type="button" id="wechatsync-mv3-add-account" style="border:0;background:transparent;padding:0;font-size:12px;color:#2563eb;cursor:pointer">添加 WordPress / Typecho 站点</button>
+        </div>
         <div id="wechatsync-mv3-status" style="font-size:12px;color:#64748b;margin-top:10px;min-height:18px"></div>
         <button type="button" id="wechatsync-mv3-submit" disabled style="width:100%;margin-top:12px;border:0;border-radius:6px;background:#94a3b8;color:white;height:36px;font-size:14px;cursor:pointer">同步</button>
       </div>
@@ -932,16 +955,19 @@
     document.documentElement.appendChild(panel);
     showToast("同步面板已打开");
 
+    const accountsNode = panel.querySelector("#wechatsync-mv3-accounts");
+    const submitButton = panel.querySelector("#wechatsync-mv3-submit");
     panel.querySelector("#wechatsync-mv3-close").addEventListener("click", () => {
       for (const [guid, tracked] of activeTaskPanels) {
         if (tracked.accountsNode && panel.contains(tracked.accountsNode)) {
           finishTrackedTask(guid);
         }
       }
+      if (livePanel && livePanel.accountsNode === accountsNode) {
+        livePanel = null;
+      }
       panel.remove();
     });
-    const accountsNode = panel.querySelector("#wechatsync-mv3-accounts");
-    const submitButton = panel.querySelector("#wechatsync-mv3-submit");
     accountsNode.addEventListener("change", (event) => {
       const input = event.target;
       if (!input || input.name !== "wechatsync-account" || !input.dataset.accountKey) {
@@ -957,13 +983,45 @@
       article = extractArticle();
       renderArticleSummary(panel, article);
     });
-    sendMessage({ action: "getCachedAccount" }).then((accounts) => {
+    const render = (accounts) => {
+      usableAccounts = renderAccounts(accounts, accountsNode, submitButton, selectedAccountKeys);
+      return usableAccounts;
+    };
+    // an answer requested before the last account change may not contain that change yet
+    let accountRevision = 0;
+    const loadAccounts = (action) => {
+      const requestedAt = accountRevision;
+      return sendMessage({ action }).then((accounts) =>
+        requestedAt === accountRevision ? accounts : sendMessage({ action: "getCachedAccount" })
+      );
+    };
+    livePanel = {
+      accountsNode,
+      refresh() {
+        accountRevision += 1;
+        return loadAccounts("getCachedAccount")
+          .then((accounts) => {
+            if (Array.isArray(accounts) && accountsNode.isConnected) {
+              render(accounts);
+            }
+          })
+          .catch(() => null);
+      }
+    };
+    loadAccounts("getCachedAccount").then((accounts) => {
       if (accounts && accounts.length) {
-        usableAccounts = renderAccounts(accounts, accountsNode, submitButton, selectedAccountKeys);
+        render(accounts);
       }
     });
-    sendMessage({ action: "getAccount" }).then((accounts) => {
-      usableAccounts = renderAccounts(accounts, accountsNode, submitButton, selectedAccountKeys);
+    loadAccounts("getAccount").then(render);
+    panel.querySelector("#wechatsync-mv3-add-account").addEventListener("click", async () => {
+      const status = panel.querySelector("#wechatsync-mv3-status");
+      const response = await sendMessage({ action: "openAddAccountPage" });
+      const opened = !!(response && response.result);
+      status.textContent = opened
+        ? "已在新标签页打开添加账号页，添加后这里的列表会自动更新。"
+        : "打开添加账号页失败，请重试。";
+      status.style.color = opened ? "#64748b" : "#dc2626";
     });
     panel.querySelector("#wechatsync-mv3-submit").addEventListener("click", async () => {
       syncCheckedKeys(accountsNode, selectedAccountKeys);
